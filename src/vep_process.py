@@ -15,14 +15,15 @@ import json
 import sys
 import os
 import gzip
-
+import numpy as np
 
 def vep_process_vcf(vcf_path, acmg_db_path):
 
     head_line = 0
     print(tf.tmp_stmp()+"VEP vcf processing", end=' ', flush=True)
 
-    with open(vcf_path, 'r') as in_vcf:
+    open_func = gzip.open if vcf_path.endswith('.gz') else open
+    with open_func(vcf_path, 'rt') as in_vcf:
         for line in in_vcf.readlines():
             if line.startswith('##') and "ID=CSQ" not in line and "ID=ANN" not in line:
                 head_line = head_line + 1
@@ -490,21 +491,20 @@ def check_vep_PS2_criteria(full_stuff, whole_dict):
         sys.exit(1)
     return PS2_total_contrib
 
-
 def check_vep_PS3(full_stuff):
-    review_series = full_stuff['clinvar_golden_stars']
-    sig_series = full_stuff['clinvar_clnsig']
+
+    review_series = full_stuff['ClinVar_CLNREVSTAT'].astype(str)
+    sig_series = full_stuff['ClinVar_CLNSIG'].astype(str)
 
     PS3_contrib = []
     for rev, sig in zip(review_series, sig_series):
-        if (rev.split('&')[0] == '3' or rev.split('&')[0] == '4') and \
-                (sig.split('&')[0] == '4' or sig.split('&')[0] == '5' or sig.split('&')[0] == '6'):
+        if ('pathogenic' in sig.lower() or 'drug_response' in sig.lower()) and\
+                ('practice_guideline' in rev or 'reviewed_by_expert_panel' in rev):
             PS3_contrib.append(1)
         else:
             PS3_contrib.append(0)
 
     return PS3_contrib
-
 
 def check_vep_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df, number_of_samples):
     return tf.check_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df, number_of_samples)
@@ -531,18 +531,18 @@ def check_vep_PM2(full_stuff, freq_exo_series, freq_geno_series, ref_anno):
     pli_series = pd.to_numeric(full_stuff['pLi'], errors='coerce')
     prec_series = pd.to_numeric(full_stuff['pRec'], errors='coerce')
     PM2_contrib = []
+    max_freq_series = tf.get_max_observed_population_frequency_from_series(full_stuff, freq_geno_series, freq_exo_series)
 
-    #  USE PLI SCORE FOR RECESSIVE DOMINANT CALLING
-    #  Dominant / Haploinsufficient if pli score > 0.85
-    #  Recessive if prec score > 0.85
-    #TODO INCLUDE IN PM2 DOMINANT VARIANT WITH MAF < 10e-6 (Probably means only one het individual in the cohort)
-    for pli, prec, exo, geno in zip(pli_series, prec_series, freq_exo_series, freq_geno_series):
-        if (pd.isna(exo) and pd.isna(geno) and pli >= 0.85) or (exo <= 0.000001 and geno <=0.000001 and pli >= 0.85) or \
-                (exo <= 0.000001 and pd.isna(geno) and pli >= 0.85) or (pd.isna(exo) and geno <=0.000001 and pli >= 0.85):  # Dominant/Haploinsufficient
+    # Use the highest observed population AF; missing annotation is not enough
+    # evidence to treat a variant as absent from controls.
+    for pli, prec, max_af in zip(pli_series, prec_series, max_freq_series):
+        if pd.isna(max_af):
+            PM2_contrib.append(0)
+            continue
+
+        if pli >= 0.85 and max_af <= 0.000001:  # Dominant/Haploinsufficient
             PM2_contrib.append(1)
-        elif ((exo and geno <= 0.005) or (pd.isna(exo) and pd.isna(geno)) or (exo <= 0.005 and pd.isna(geno)) or
-                (geno <= 0.005 and pd.isna(exo))) and (pli <= 0.85 or pd.isna(pli)):  # Recessive (no pLi requirement)
-
+        elif prec >= 0.85 and max_af <= 0.005:  # Recessive
             PM2_contrib.append(1)
         else:
             PM2_contrib.append(0)
@@ -663,27 +663,29 @@ def check_vep_PP2(full_stuff, PP2_list, ref_anno):
 
 
 def check_vep_PP5(full_stuff):
-    path_series = full_stuff['clinvar_clnsig']
+    path_series = full_stuff['ClinVar_CLNSIG'].astype(str)
+    conflicting_series = full_stuff['ClinVar_CLNSIGCONF'].astype(str)
+
     PP5_contrib = []
-    for pred in path_series:
-        if '4' in pred or '5' in pred or '6' in pred:  # TODO INCLUDE OR NOT CONFLICTING
+
+    for i, pred in enumerate(path_series):
+        if 'conflicting' in pred.lower():
+            if 'pathogenic' in conflicting_series[i].lower() and 'benign' not in conflicting_series[i].lower():
+                PP5_contrib.append(1)
+            #elif 'benign' in conflicting_series[i].lower()  :
+            #    PP5_contrib.append(0)
+            else:
+                PP5_contrib.append(0)
+        elif 'pathogenic' in pred.lower():
             PP5_contrib.append(1)
         else:
             PP5_contrib.append(0)
+
     return PP5_contrib
 
 
-def check_vep_BA1(freq_geno_series, freq_exo_series):
-    BA1_contrib = []
-    freq_geno_series.fillna(0, inplace=True)
-    freq_exo_series.fillna(0, inplace=True)
-    for geno, exo in zip(freq_geno_series, freq_exo_series):
-        freq = max(geno, exo)
-        if freq >= 0.05:
-            BA1_contrib.append(1)
-        else:
-            BA1_contrib.append(0)
-    return BA1_contrib
+def check_vep_BA1(full_stuff_or_freq_geno_series, freq_exo_series=None):
+    return tf.check_BA1(full_stuff_or_freq_geno_series, freq_exo_series)
 
 
 def check_vep_BS1(full_stuff, cutoff):
@@ -693,8 +695,7 @@ def check_vep_BS1(full_stuff, cutoff):
     max_freq_series = full_stuff[filter_columns].replace('.', 0)
     for column in max_freq_series.columns:
         max_freq_series[column] = pd.to_numeric(max_freq_series[column], errors='coerce')  # Convert each column to floats
-    max_freq_series = max_freq_series.astype("float")
-    max_freq_series = max_freq_series.max(axis=1)
+    max_freq_series = max_freq_series.fillna(0).max(axis=1)
 
     #max_freq_series = pd.to_numeric(max_freq_series, errors='coerce')
     BS1_contrib = []
@@ -746,15 +747,10 @@ def check_vep_BS2(full_stuff, BS2_hom_het_dict, rec_list, dom_list, adult_list, 
 
 
 def check_vep_BS3(full_stuff):
-    review_series = full_stuff['clinvar_golden_stars']
-    sig_series = full_stuff['clinvar_clnsig']
-    BS3_contrib = []
-    for rev, sig in zip(review_series, sig_series):
-        if (rev.split('&')[0] == '3' or rev.split('&')[0] == '4') and \
-                (sig.split('&')[0] == '2' or sig.split('&')[0] == '3'):
-            BS3_contrib.append(1)
-        else:
-            BS3_contrib.append(0)
+    rev_stat = ['reviewed_by_expert_panel', 'practice_guideline']
+
+    BS3_contrib = (np.where((full_stuff['ClinVar_CLNSIG'].str.lower() == 'benign') &
+                            (full_stuff['ClinVar_CLNREVSTAT'].str.lower().isin(rev_stat)), 1, 0)).tolist()
     return BS3_contrib
 
 
@@ -770,17 +766,26 @@ def check_vep_BP1(full_stuff, BP1_list, ref_anno):
             BP1_contrib.append(0)
     return BP1_contrib
 
-
 def check_vep_BP6(full_stuff):
-    path_series = full_stuff['clinvar_clnsig']
+
+    path_series = full_stuff['ClinVar_CLNSIG'].astype(str)
+    conflicting_series = full_stuff['ClinVar_CLNSIGCONF'].astype(str)
     BP6_contrib = []
-    for pred in path_series:
-        if pred.split("&")[0] == "2" or pred.split("&")[0] == "3":
+
+    for i, pred in enumerate(path_series):
+        if 'conflicting' in pred.lower():
+            if 'benign' in conflicting_series[i].lower() and 'pathogenic' not in conflicting_series[i].lower():
+                BP6_contrib.append(1)
+            #elif 'benign' in conflicting_series[i].lower()  :
+            #    BP6_contrib.append(0)
+            else:
+                BP6_contrib.append(0)
+        elif 'benign' in pred.lower():
             BP6_contrib.append(1)
         else:
             BP6_contrib.append(0)
-    return BP6_contrib
 
+    return BP6_contrib
 
 def check_vep_BP7(full_stuff, ref_anno):
     type_series = full_stuff['Consequence']
@@ -1045,27 +1050,19 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
         PS2_contrib_merged = [0] * df_length
         print("|| No trio data, skipping PS2")
 
-    # PS3 Well established in vitro in vivo functional studies *
-    # Considering Clinvar status "reviewed by panel of expert" and "practice guidelines"
-
-    if 'clinvar_golden_stars' in full_stuff.columns and 'clinvar_clnsig' in full_stuff.columns:
+    if 'ClinVar_CLNREVSTAT' in full_stuff.columns and 'ClinVar_CLNSIG' in full_stuff.columns:
         PS3_contrib = check_vep_PS3(full_stuff)
         print(tf.tmp_stmp() + 'PS3 done')
     else:
-        print('|| No "clinvar_golden_stars" or "clinvar_clnsig"  column found. Please annotate your data with a recent clinvar database')
+        print('|| No "ClinVar_CLNREVSTAT" or "ClinVar_CLNSIG"  column found. Please annotate your data with a recent clinvar database')
         PS3_contrib = [0] * df_length
 
     # PS4 ODD ratios or database
 
-    if 'gnomAD_exomes_AF' in full_stuff.columns and 'gnomAD_genomes_AF' in full_stuff.columns:
-        freq_geno_series = pd.to_numeric(full_stuff['gnomAD_genomes_AF'], errors='coerce')
-        freq_exo_series = pd.to_numeric(full_stuff['gnomAD_exomes_AF'], errors='coerce')
+    if tf.get_population_frequency_columns(full_stuff):
+        freq_geno_series = pd.Series([0] * df_length)
+        freq_exo_series = pd.Series([0] * df_length)
         PS4_contrib = check_vep_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df, number_of_samples)
-        print(tf.tmp_stmp() + 'PS4 done')
-    elif 'gnomAD_genomes_AF' in full_stuff.columns and 'ExAC_AF' in full_stuff.columns:
-        freq_geno_series = pd.to_numeric(full_stuff['gnomAD_genomes_AF'], errors='coerce')
-        freq_exo_series = pd.to_numeric(full_stuff['ExAC_AF'], errors='coerce')
-        PS4_contrib = check_vep_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df,number_of_samples)
         print(tf.tmp_stmp() + 'PS4 done')
     else:
         print('|| All frequency data not found')
@@ -1092,14 +1089,9 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
 
     # PM2 Absent from controls (eg gnomad = 0) be careful about indels IN TABLE
     # Use gnomad_genome and either gnomad exome or exac for exome data
-    if 'gnomAD_exomes_AF' in full_stuff.columns and 'gnomAD_genomes_AF' in full_stuff.columns:
-        freq_geno_series = pd.to_numeric(full_stuff['gnomAD_genomes_AF'], errors='coerce')
-        freq_exo_series = pd.to_numeric(full_stuff['gnomAD_exomes_AF'], errors='coerce')
-        PM2_contrib = check_vep_PM2(full_stuff, freq_exo_series, freq_geno_series, ref_anno)
-        print(tf.tmp_stmp() + 'PM2 done')
-    elif 'gnomAD_genomes_AF' in full_stuff.columns and 'ExAC_AF' in full_stuff.columns:
-        freq_geno_series = pd.to_numeric(full_stuff['gnomAD_genomes_AF'], errors='coerce')
-        freq_exo_series = pd.to_numeric(full_stuff['ExAC_AF'], errors='coerce')
+    if tf.get_population_frequency_columns(full_stuff):
+        freq_geno_series = pd.Series([pd.NA] * df_length)
+        freq_exo_series = pd.Series([pd.NA] * df_length)
         PM2_contrib = check_vep_PM2(full_stuff, freq_exo_series, freq_geno_series, ref_anno)
         print(tf.tmp_stmp() + 'PM2 done')
     else:
@@ -1133,11 +1125,12 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
 
     # PP5 is clinvar data
 
-    if 'clinvar_clnsig' in full_stuff.columns:
+    if 'ClinVar_CLNSIG' in full_stuff.columns:
         PP5_contrib = check_vep_PP5(full_stuff)
         print(tf.tmp_stmp() + 'PP5 done')
     else:
         PP5_contrib = [0] * df_length
+
     try:
         PP3_BP4_contribs = check_vep_PP3_and_BP4_dbnsfp(full_stuff)
         PP3_contrib = PP3_BP4_contribs[0]
@@ -1150,7 +1143,7 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
 
 
     try:
-        BA_1_contrib = check_vep_BA1(freq_exo_series, freq_geno_series)
+        BA_1_contrib = check_vep_BA1(full_stuff)
         print(tf.tmp_stmp() + 'BA1 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         BA_1_contrib = [0] * df_length
