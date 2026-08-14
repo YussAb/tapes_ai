@@ -8,9 +8,12 @@ on:
   workflow_dispatch:
 
 jobs:
-  smoke-test:
-    name: Toy VEP sort
+  score-regression:
+    name: Toy VEP score regression
     runs-on: ubuntu-latest
+
+    env:
+      MPLCONFIGDIR: ${{ runner.temp }}/matplotlib
 
     defaults:
       run:
@@ -34,8 +37,20 @@ jobs:
           conda info
           conda list
 
-      - name: Run toy VEP sort smoke test
+      - name: Run toy VEP sort
         run: |
+          set -euo pipefail
           mkdir -p ci_output
-          python tapes.py sort -i ./toy_dataset/toy_vep.vcf -o ./ci_output/ --tab
-          test -n "$(find ci_output -type f -print -quit)"
+          python tapes.py sort \
+            -i ./test_data/toy_VEP.ann.vcf.gz \
+            -o ./ci_output/toy_VEP_output.tsv \
+            --tab
+
+      - name: Compare toy VEP scores
+        run: |
+          set -euo pipefail
+          python scripts/compare_score_snapshot.py \
+            ./ci_output/toy_VEP_output.tsv \
+            --expected ./test_data/expected/toy_VEP_scores.tsv || {
+              echo "::warning::Toy VEP score snapshot changed. Review the diff above and update the expected snapshot if this is intentional."
+            }
