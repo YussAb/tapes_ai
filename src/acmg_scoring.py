@@ -6,7 +6,8 @@ import sys
 import numpy as np
 import pandas as pd
 
-import src.t_func as tf
+import src.acmg_shared as shared
+import src.io_utils as io
 
 def _first_vep_annotation_value(series):
     return series.astype(str).str.split("&", n=1, expand=False).str[0]
@@ -116,7 +117,7 @@ def check_vep_PS2_criteria(full_stuff, whole_dict):
             b = (key, PS2_contrib_per_fam)
             PS2_total_contrib.append(b)
     except KeyError:
-        print(tf.tmp_stmp() +
+        print(io.tmp_stmp() +
               "Could not find specified sample. Make sure that the input file includes genotyping data"
               " and that sample IDs match in the trio file. Exiting...")
         sys.exit(1)
@@ -138,7 +139,7 @@ def check_vep_PS3(full_stuff):
     return PS3_contrib
 
 def check_vep_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df, number_of_samples):
-    return tf.check_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df, number_of_samples)
+    return shared.check_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df, number_of_samples)
 
 def check_vep_PM1_criteria(full_stuff, benign_domain_dict):
     PM1_list = []
@@ -626,7 +627,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
 
 def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
     # Load all databases
-    print(tf.tmp_stmp()+'Starting...')
+    print(io.tmp_stmp()+'Starting...')
     PVS1_list, rek_dict, PS1_dict, BS2_hom_het_dict, rec_list, dom_list,\
      adult_list, PS4_df, repeat_dict, PP2_list, BP1_list, data_pm1, whole_dict = tup_database
 
@@ -634,7 +635,7 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
     full_stuff.reset_index(drop=True, inplace=True)
 
     if 'chr' in str(full_stuff['Chr'].iloc[0]).lower():
-        full_stuff['Chr'].replace(['chr' + s for s in tf.chr_num()], tf.chr_num(), inplace=True)
+        full_stuff['Chr'].replace(['chr' + s for s in shared.chr_num()], shared.chr_num(), inplace=True)
     df_length = full_stuff.shape[0]
     # TRY PVS1
     try:
@@ -642,7 +643,7 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
         # Make a list for splicing scores from dbscSNV
 
         PVS1_contrib = check_vep_PVS1_criteria(full_stuff, PVS1_list, ref_anno, rek_dict)
-        print(tf.tmp_stmp()+'PVS1 done')
+        print(io.tmp_stmp()+'PVS1 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         print('|| Cannnot calculate PVS1, no splicing annotation. Please annotate with dbscSNV')
         PVS1_contrib = [0] * df_length
@@ -651,7 +652,7 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
     try:
         # PS1  AA change is the same as a known pathogenic mutation
         PS1_contrib = check_vep_PS1_criteria(full_stuff, PS1_dict, ref_anno)
-        print(tf.tmp_stmp() + 'PS1 done')
+        print(io.tmp_stmp() + 'PS1 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         print('|| Cannot calculare PS1')
         PS1_contrib = [0] * df_length
@@ -663,20 +664,20 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
         PS2_contrib = check_vep_PS2_criteria(full_stuff, whole_dict)
         PS2_contrib_merged = []
         ps2_length = len(PS2_contrib)
-        ps2_df = tf.list_to_dataframe([x[1] for x in PS2_contrib], ['Trio_'+s+'_PS2' for s in [x[0] for x in PS2_contrib]])
+        ps2_df = shared.list_to_dataframe([x[1] for x in PS2_contrib], ['Trio_'+s+'_PS2' for s in [x[0] for x in PS2_contrib]])
         for index, row in ps2_df.iterrows():
             if 1 in list(row):
                 PS2_contrib_merged.append(1)  #  IF at least one is de novo, put 1 in PS2 for this variant
             elif 1 not in list(row):
                 PS2_contrib_merged.append(0)
-        print(tf.tmp_stmp() + 'PS2 done')
+        print(io.tmp_stmp() + 'PS2 done')
     except (UnboundLocalError, NameError, TypeError) as e:
         PS2_contrib_merged = [0] * df_length
         print("|| No trio data, skipping PS2")
 
     if 'ClinVar_CLNREVSTAT' in full_stuff.columns and 'ClinVar_CLNSIG' in full_stuff.columns:
         PS3_contrib = check_vep_PS3(full_stuff)
-        print(tf.tmp_stmp() + 'PS3 done')
+        print(io.tmp_stmp() + 'PS3 done')
     else:
         print('|| No "ClinVar_CLNREVSTAT" or "ClinVar_CLNSIG"  column found. Please annotate your data with a recent clinvar database')
         PS3_contrib = [0] * df_length
@@ -687,12 +688,12 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
         freq_geno_series = pd.to_numeric(full_stuff['gnomAD_genomes_AF'], errors='coerce')
         freq_exo_series = pd.to_numeric(full_stuff['gnomAD_exomes_AF'], errors='coerce')
         PS4_contrib = check_vep_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df, number_of_samples)
-        print(tf.tmp_stmp() + 'PS4 done')
+        print(io.tmp_stmp() + 'PS4 done')
     elif 'gnomAD_genomes_AF' in full_stuff.columns and 'ExAC_AF' in full_stuff.columns:
         freq_geno_series = pd.to_numeric(full_stuff['gnomAD_genomes_AF'], errors='coerce')
         freq_exo_series = pd.to_numeric(full_stuff['ExAC_AF'], errors='coerce')
         PS4_contrib = check_vep_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df,number_of_samples)
-        print(tf.tmp_stmp() + 'PS4 done')
+        print(io.tmp_stmp() + 'PS4 done')
     else:
         print('|| All frequency data not found')
         PS4_contrib = [0] * df_length
@@ -710,7 +711,7 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
     try:
         full_stuff['Interpro_domain']
         PM1_contrib = check_vep_PM1_criteria(full_stuff, data_pm1['Domain'])
-        print(tf.tmp_stmp() + 'PM1 done')
+        print(io.tmp_stmp() + 'PM1 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         print("|| No domain data found")
         PM1_contrib = [0] * df_length
@@ -722,12 +723,12 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
         freq_geno_series = pd.to_numeric(full_stuff['gnomAD_genomes_AF'], errors='coerce')
         freq_exo_series = pd.to_numeric(full_stuff['gnomAD_exomes_AF'], errors='coerce')
         PM2_contrib = check_vep_PM2(full_stuff, freq_exo_series, freq_geno_series, ref_anno)
-        print(tf.tmp_stmp() + 'PM2 done')
+        print(io.tmp_stmp() + 'PM2 done')
     elif 'gnomAD_genomes_AF' in full_stuff.columns and 'ExAC_AF' in full_stuff.columns:
         freq_geno_series = pd.to_numeric(full_stuff['gnomAD_genomes_AF'], errors='coerce')
         freq_exo_series = pd.to_numeric(full_stuff['ExAC_AF'], errors='coerce')
         PM2_contrib = check_vep_PM2(full_stuff, freq_exo_series, freq_geno_series, ref_anno)
-        print(tf.tmp_stmp() + 'PM2 done')
+        print(io.tmp_stmp() + 'PM2 done')
     else:
         PM2_contrib = [0] * df_length
 
@@ -736,7 +737,7 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
     try :
         PM4_contrib, BP3_contrib = check_vep_PM4_and_BP3_repeat_region(repeat_dict, full_stuff, ref_anno)
 
-        print(tf.tmp_stmp() + 'PM4 and BP3 done')
+        print(io.tmp_stmp() + 'PM4 and BP3 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         PM4_contrib = [0] * df_length
         BP3_contrib = [0] * df_length
@@ -744,7 +745,7 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
     # PM5 is basically PS1 with different amino acid
     try:
         PM5_contrib = check_vep_PM5_criteria(full_stuff, PS1_dict, ref_anno)
-        print(tf.tmp_stmp() + 'PM5 done')
+        print(io.tmp_stmp() + 'PM5 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         PM5_contrib = [0] * df_length
     # Check : IF R89H and R89L are both pathogenic and we have R89H does it still apply since R89L exist and it is
@@ -753,7 +754,7 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
     # PP2 Low rate of missense variants (a list of genes) Using Own DB
     try:
         PP2_contrib = check_vep_PP2(full_stuff, PP2_list, ref_anno)
-        print(tf.tmp_stmp() + 'PP2 done')
+        print(io.tmp_stmp() + 'PP2 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         PP2_contrib = [0] * df_length
 
@@ -761,7 +762,7 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
 
     if 'ClinVar_CLNSIG' in full_stuff.columns:
         PP5_contrib = check_vep_PP5(full_stuff)
-        print(tf.tmp_stmp() + 'PP5 done')
+        print(io.tmp_stmp() + 'PP5 done')
     else:
         PP5_contrib = [0] * df_length
 
@@ -769,7 +770,7 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
         PP3_BP4_contribs = check_vep_PP3_and_BP4_dbnsfp(full_stuff)
         PP3_contrib = PP3_BP4_contribs[0]
         BP4_contrib = PP3_BP4_contribs[1]
-        print(tf.tmp_stmp() + 'PP3 and BP4 done')
+        print(io.tmp_stmp() + 'PP3 and BP4 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         PP3_contrib = [0] * df_length
         BP4_contrib = [0] * df_length
@@ -778,34 +779,34 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
 
     try:
         BA_1_contrib = check_vep_BA1(freq_exo_series, freq_geno_series)
-        print(tf.tmp_stmp() + 'BA1 done')
+        print(io.tmp_stmp() + 'BA1 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         BA_1_contrib = [0] * df_length
 
     try:
         BS1_contrib = check_vep_BS1(full_stuff, cutoff)
-        print(tf.tmp_stmp() + 'BS1 done')
+        print(io.tmp_stmp() + 'BS1 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         BS1_contrib = [0] * df_length
 
     # BS2 Benign variants observed in dominant (heterozygote) and recessive (homozygote) diseases (or X linked)
     try:
         BS2_contrib = check_vep_BS2(full_stuff, BS2_hom_het_dict, rec_list, dom_list, adult_list, ref_anno)
-        print(tf.tmp_stmp() + 'BS2 done')
+        print(io.tmp_stmp() + 'BS2 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         BS2_contrib = [0] * df_length
 
     # BS3 ALSO CLINVAR with reviewed by expert panel
     try:
         BS3_contrib = check_vep_BS3(full_stuff)
-        print(tf.tmp_stmp() + 'BS3 done')
+        print(io.tmp_stmp() + 'BS3 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         BS3_contrib = [0] * df_length
 
     try:
         # BP1 Missense variant in gene where missense variants are not pathogenic
         BP1_contrib = check_vep_BP1(full_stuff, BP1_list, ref_anno)
-        print(tf.tmp_stmp() + 'BP1 done')
+        print(io.tmp_stmp() + 'BP1 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         BP1_contrib = [0] * df_length
 
@@ -813,17 +814,17 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
     # Intervar auto db is not too reliable with this one
     try:
         BP6_contrib = check_vep_BP6(full_stuff)
-        print(tf.tmp_stmp() + 'BP6 done')
+        print(io.tmp_stmp() + 'BP6 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         BP6_contrib = [0] * df_length
 
     try:
         BP7_contrib = check_vep_BP7(full_stuff, ref_anno)
-        print(tf.tmp_stmp() + 'BP7 done')
+        print(io.tmp_stmp() + 'BP7 done')
     except (KeyError, UnboundLocalError, NameError) as e:
         BP7_contrib = [0] * df_length
 
-    print(tf.tmp_stmp()+'ACMG Criteria assigned')
+    print(io.tmp_stmp()+'ACMG Criteria assigned')
 
     all_criterias = [
     PVS1_contrib,
@@ -853,8 +854,8 @@ def process_data(full_stuff, ref_anno, number_of_samples, tup_database, cutoff):
     'PM4_contrib', 'PM5_contrib', 'PP2_contrib', 'PP3_contrib','PP5_contrib', 'BS1_contrib', 'BS2_contrib',
                   'BS3_contrib', 'BP1_contrib', 'BP3_contrib', 'BP4_contrib','BP6_contrib', 'BP7_contrib', 'BA_1_contrib']
 
-    df_all = tf.list_to_dataframe(all_criterias, names_list)
-    prob_pred_list = tf.calculate_probability(df_all)
+    df_all = shared.list_to_dataframe(all_criterias, names_list)
+    prob_pred_list = shared.calculate_probability(df_all)
     prob_list = prob_pred_list[0]
     pred_list = prob_pred_list[1]
 

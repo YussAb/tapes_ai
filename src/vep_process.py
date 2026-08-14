@@ -10,7 +10,7 @@
 '''
 
 import pandas as pd
-import src.t_func as tf
+import src.io_utils as io
 import src.acmg_scoring as acmg
 import json
 import sys
@@ -20,7 +20,7 @@ import gzip
 def vep_process_vcf(vcf_path, acmg_db_path):
 
     head_line = 0
-    print(tf.tmp_stmp()+"VEP vcf processing", end=' ', flush=True)
+    print(io.tmp_stmp()+"VEP vcf processing", end=' ', flush=True)
 
     open_func = gzip.open if vcf_path.endswith('.gz') else open
     with open_func(vcf_path, 'rt') as in_vcf:
@@ -90,7 +90,7 @@ def vep_process_vcf(vcf_path, acmg_db_path):
         geno_df['Hom count'] = hom_in_df.values
 
     else:
-        print(tf.tmp_stmp() + 'Only one sample found in vcf')
+        print(io.tmp_stmp() + 'Only one sample found in vcf')
 
     ## Process info column
 
@@ -185,8 +185,8 @@ def vep_process_vcf(vcf_path, acmg_db_path):
 
 
 def load_vep_databases(acmg_db_path, assembly, ref_anno, trio_data, pp2_percent, pp2_min, bp1_percent):
-    acmg_db_path = tf.process_path(acmg_db_path)
-    print(tf.tmp_stmp()+'Loading databases...', end=" ", flush=True)
+    acmg_db_path = io.process_path(acmg_db_path)
+    print(io.tmp_stmp()+'Loading databases...', end=" ", flush=True)
 
     ##### PVS1 LIST ########
     PVS1_list = []
