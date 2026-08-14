@@ -17,6 +17,17 @@ import os
 import gzip
 import numpy as np
 
+def _first_vep_annotation_value(series):
+    return series.astype(str).str.split("&", n=1, expand=False).str[0]
+
+
+def _max_numeric_score(*values):
+    numeric_values = pd.to_numeric(pd.Series(values), errors='coerce').dropna()
+    if numeric_values.empty:
+        return None
+    return numeric_values.max()
+
+
 def vep_process_vcf(vcf_path, acmg_db_path):
 
     head_line = 0
@@ -804,11 +815,12 @@ def check_vep_BP7(full_stuff, ref_anno):
 
     scsnv_contrib =[]
     for func, ada, rf in zip(type_series, scsnv_ada_string, scsnv_rf_string):
-        if func == 'synonymous_variant':
-                if max(ada, rf) < 0.6:
-                    scsnv_contrib.append(1)
-                else:
-                    scsnv_contrib.append(0)
+        if 'synonymous_variant' in str(func).split('&'):
+            splice_score = _max_numeric_score(ada, rf)
+            if splice_score is not None and splice_score < 0.6:
+                scsnv_contrib.append(1)
+            else:
+                scsnv_contrib.append(0)
         else:
             scsnv_contrib.append(0)
     return scsnv_contrib
@@ -820,8 +832,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
 
     # LET'S START WITH SIFT_score
 
-    sift_string = full_stuff["SIFT_score"]
-    sift_string = sift_string.str.split("&", n=1, expand=False).str[0]
+    sift_string = _first_vep_annotation_value(full_stuff["SIFT_score"])
     sift_mixed = pd.to_numeric(sift_string, errors='coerce')
     sift_contrib = []
 
@@ -835,7 +846,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
 
     # THEN LRT_pred
 
-    lrt_string = full_stuff['LRT_pred']
+    lrt_string = _first_vep_annotation_value(full_stuff['LRT_pred'])
     lrt_contrib = []
 
     for lrt_pred in lrt_string:
@@ -848,8 +859,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
 
     #  THEN MutationTaster_pred
 
-    mut_taster_string = full_stuff['MutationTaster_pred']
-    mut_taster_string = mut_taster_string.str.split("&", n=1, expand=False).str[0]
+    mut_taster_string = _first_vep_annotation_value(full_stuff['MutationTaster_pred'])
     mut_taster_contrib = []
 
     for mut_taster_pred in mut_taster_string:
@@ -866,8 +876,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
 
     # THEN MutationAssessor_pred
 
-    mut_assess_string = full_stuff['MutationAssessor_pred']
-    mut_assess_string = mut_assess_string.str.split("&", n=1, expand=False).str[0]
+    mut_assess_string = _first_vep_annotation_value(full_stuff['MutationAssessor_pred'])
     mut_assess_contrib = []
 
     for mut_assess_pred in mut_assess_string:
@@ -884,8 +893,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
 
     # THEN FATHMM_pred
 
-    fathmm_string = full_stuff['FATHMM_pred']
-    fathmm_string = fathmm_string.str.split("&", n=1, expand=False).str[0]
+    fathmm_string = _first_vep_annotation_value(full_stuff['FATHMM_pred'])
     fathmm_contrib = []
 
     for fathmm_pred in fathmm_string:
@@ -897,8 +905,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
             fathmm_contrib.append(0)
 
     # THEN PROVEAN_score
-    provean_string = full_stuff['PROVEAN_score']
-    provean_string = provean_string.str.split("&", n=1, expand=False).str[0]
+    provean_string = _first_vep_annotation_value(full_stuff['PROVEAN_score'])
     provean_mixed = pd.to_numeric(provean_string, errors='coerce')
     provean_contrib = []
 
@@ -911,7 +918,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
             provean_contrib.append(0)
 
     # Then META SVM
-    meta_svm_string = full_stuff['MetaSVM_pred']
+    meta_svm_string = _first_vep_annotation_value(full_stuff['MetaSVM_pred'])
     meta_svm_contrib = []
     for pred in meta_svm_string:
         if pred == 'D':
@@ -922,7 +929,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
             meta_svm_contrib.append(0)
 
     # Then META LR
-    meta_lr_string = full_stuff['MetaLR_pred']
+    meta_lr_string = _first_vep_annotation_value(full_stuff['MetaLR_pred'])
     meta_lr_contrib = []
 
     for pred in meta_lr_string:
@@ -935,7 +942,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
 
     # Then M_CAP
 
-    mcap_string = full_stuff['M-CAP_pred']
+    mcap_string = _first_vep_annotation_value(full_stuff['M-CAP_pred'])
     mcap_contrib = []
 
     for pred in mcap_string:
@@ -947,7 +954,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
             mcap_contrib.append(0)
 
     # Then FATHMM MKL
-    mkl_string = full_stuff['fathmm-MKL_coding_pred']
+    mkl_string = _first_vep_annotation_value(full_stuff['fathmm-MKL_coding_pred'])
     mkl_contrib = []
     for pred in mkl_string:
         if pred == 'D':
@@ -958,7 +965,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
             mkl_contrib.append(0)
 
     # Then geno_canyon with cutoff of 0.5 as used in their paper
-    canyon_int = pd.to_numeric(full_stuff['GenoCanyon_score'], errors='coerce')
+    canyon_int = pd.to_numeric(_first_vep_annotation_value(full_stuff['GenoCanyon_score']), errors='coerce')
     canyon_contrib = []
     for pred in canyon_int:
         if pred <= 0.5:
@@ -969,7 +976,7 @@ def check_vep_PP3_and_BP4_dbnsfp(full_stuff):
             canyon_contrib.append(0)
 
     # Then GERP++ use cutoff at 2 or 2.5
-    gerp_float = pd.to_numeric(full_stuff['GERP++_RS'], errors='coerce')
+    gerp_float = pd.to_numeric(_first_vep_annotation_value(full_stuff['GERP++_RS']), errors='coerce')
     gerp_contrib = []
     for pred in gerp_float:
         if pred >= 2.25:
