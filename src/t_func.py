@@ -852,6 +852,66 @@ def or_check(n_1, n_2, n_3, n_4):
     return [OR_sig, confidence_interval_sig, p_value]
 
 
+def get_population_frequency_columns(full_stuff):
+    return [
+        col for col in full_stuff.columns
+        if col.startswith(('gnomAD', 'gnomADe', 'gnomADg', 'ExAC'))
+    ]
+
+
+def get_max_population_frequency(full_stuff):
+    frequency_columns = get_population_frequency_columns(full_stuff)
+    if not frequency_columns:
+        raise KeyError('No gnomAD or ExAC frequency columns found')
+
+    max_freq_series = full_stuff[frequency_columns].replace('.', 0)
+    for column in max_freq_series.columns:
+        max_freq_series[column] = pd.to_numeric(max_freq_series[column], errors='coerce')
+    return max_freq_series.fillna(0).max(axis=1)
+
+
+def get_max_population_frequency_from_series(full_stuff, freq_geno_series, freq_exo_series):
+    try:
+        return get_max_population_frequency(full_stuff)
+    except KeyError:
+        freq_geno_series = pd.to_numeric(freq_geno_series, errors='coerce').fillna(0)
+        freq_exo_series = pd.to_numeric(freq_exo_series, errors='coerce').fillna(0)
+        return pd.concat([freq_geno_series, freq_exo_series], axis=1).max(axis=1)
+
+
+def get_max_observed_population_frequency_from_series(full_stuff, freq_geno_series, freq_exo_series):
+    try:
+        frequency_columns = get_population_frequency_columns(full_stuff)
+        if not frequency_columns:
+            raise KeyError('No gnomAD or ExAC frequency columns found')
+
+        max_freq_series = full_stuff[frequency_columns].replace('.', pd.NA)
+        for column in max_freq_series.columns:
+            max_freq_series[column] = pd.to_numeric(max_freq_series[column], errors='coerce')
+        return max_freq_series.max(axis=1, skipna=True)
+    except KeyError:
+        freq_geno_series = pd.to_numeric(freq_geno_series, errors='coerce')
+        freq_exo_series = pd.to_numeric(freq_exo_series, errors='coerce')
+        return pd.concat([freq_geno_series, freq_exo_series], axis=1).max(axis=1, skipna=True)
+
+
+def check_BA1(full_stuff_or_freq_geno_series, freq_exo_series=None):
+    BA1_contrib = []
+    if freq_exo_series is None:
+        max_freq_series = get_max_population_frequency(full_stuff_or_freq_geno_series)
+    else:
+        freq_geno_series = pd.to_numeric(full_stuff_or_freq_geno_series, errors='coerce').fillna(0)
+        freq_exo_series = pd.to_numeric(freq_exo_series, errors='coerce').fillna(0)
+        max_freq_series = pd.concat([freq_geno_series, freq_exo_series], axis=1).max(axis=1)
+
+    for freq in max_freq_series:
+        if freq >= 0.05:
+            BA1_contrib.append(1)
+        else:
+            BA1_contrib.append(0)
+    return BA1_contrib
+
+
 def check_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df, number_of_samples):
     if ('WT count' and 'Het count' and 'Hom count') in full_stuff.columns and number_of_samples >= 15:
         print(tmp_stmp()+"Calculating Odd ratios for mutation enrichment", end=' ', flush=True)
@@ -864,15 +924,14 @@ def check_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df, number_of_s
         het_col = pd.to_numeric(full_stuff['Het count'], errors='coerce')
         wt_col = pd.to_numeric(full_stuff['WT count'], errors='coerce')
 
-        freq_exo_series.fillna(0, inplace=True)
-        freq_geno_series.fillna(0, inplace=True)
+        max_freq_series = get_max_population_frequency_from_series(full_stuff, freq_geno_series, freq_exo_series)
 
-        fish = pd.concat([hom_col, het_col, wt_col , freq_geno_series, freq_exo_series], axis=1, sort=False)
+        fish = pd.concat([hom_col, het_col, wt_col, max_freq_series], axis=1, sort=False)
 
         tuple_for_fish = (list(fish.itertuples(index=False, name=None)))
 
         # print(full_stuff['Het count'], full_stuff['Hom count'], full_stuff['WT count'], freq_col)
-        for het, hom, wt, freq_geno, freq_exo in tuple_for_fish:
+        for het, hom, wt, freq in tuple_for_fish:
 
             # print('het: ', het, 'hom :', hom, 'wt :', wt, 'freq : ', freq)
 
@@ -891,8 +950,6 @@ def check_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df, number_of_s
             n_1 = int(het + hom)
 
             n_2 = int(wt)
-
-            freq = max(freq_exo, freq_geno)
 
             # Frequency is MAF so allele frequency rather than individuals so total allele divided
             # By 2 represents total individuals and since most are heterzygours n_3 is kept as is
@@ -955,8 +1012,9 @@ def check_PS4(full_stuff, freq_geno_series, freq_exo_series, PS4_df, number_of_s
         try:
             rs_number_series = full_stuff[snp_col].str.split("&", n=1, expand=False).str[0]
             list_of_rsid = PS4_df['SNPID'].tolist()
-            for rsid in rs_number_series:
-                if rsid in list_of_rsid:
+            max_freq_series = get_max_population_frequency_from_series(full_stuff, freq_geno_series, freq_exo_series)
+            for rsid, freq in zip(rs_number_series, max_freq_series):
+                if rsid in list_of_rsid and freq < 0.05:
                     PS4_contrib.append(1)
                 else:
                     PS4_contrib.append(0)
