@@ -1548,6 +1548,13 @@ def check_BP6(full_stuff):
     return BP6_contrib
 
 
+def _max_numeric_score(*values):
+    numeric_values = pd.to_numeric(pd.Series(values), errors='coerce').dropna()
+    if numeric_values.empty:
+        return None
+    return numeric_values.max()
+
+
 def check_BP7(full_stuff, ref_anno):
     type_series = full_stuff['ExonicFunc.{}'.format(ref_anno)]
     scsnv_ada_string = pd.to_numeric(full_stuff['dbscSNV_ADA_SCORE'], errors='coerce')
@@ -1556,10 +1563,11 @@ def check_BP7(full_stuff, ref_anno):
     scsnv_contrib =[]
     for func, ada, rf in zip(type_series, scsnv_ada_string, scsnv_rf_string):
         if func == 'synonymous SNV':
-                if max(ada, rf) < 0.6:
-                    scsnv_contrib.append(1)
-                else:
-                    scsnv_contrib.append(0)
+            splice_score = _max_numeric_score(ada, rf)
+            if splice_score is not None and splice_score < 0.6:
+                scsnv_contrib.append(1)
+            else:
+                scsnv_contrib.append(0)
         else:
             scsnv_contrib.append(0)
     return scsnv_contrib
