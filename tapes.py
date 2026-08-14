@@ -38,9 +38,9 @@ parser.add_argument('-o', '--output',
                     type=str)
 parser.add_argument('-e', '--enrichr',
                     help="use --enrichr to analyse top mutations (>0.85 in Total score) with EnrichR API"
-                         "Default is GO_Biological_Process_2018, see http://amp.pharm.mssm.edu/Enrichr/#stats to see "
+                         "Default is GO_Biological_Process_2026, see http://amp.pharm.mssm.edu/Enrichr/#stats to see "
                          "all available database",
-                    nargs="?", const="GO_Biological_Process_2018",
+                    nargs="?", const="GO_Biological_Process_2026",
                     required=False)
 
 parser.add_argument("-d", "--disease",
